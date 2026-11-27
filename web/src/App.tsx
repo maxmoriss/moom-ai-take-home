@@ -19,6 +19,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     listLoans().then(setLoans).catch((e) => setError(String(e)));
@@ -26,30 +27,44 @@ export default function App() {
 
   useEffect(() => {
     if (selected === null) return;
-    getLoan(selected).then((l) => setDocs(l.documents)).catch(() => setDocs([]));
-    getMissing(selected).then(setMissing).catch(() => setMissing(null));
-  }, [selected]);
+    let stale = false;
+    setDocs([]);
+    setMissing(null);
+    getLoan(selected)
+      .then((l) => !stale && setDocs(l.documents))
+      .catch(() => !stale && setDocs([]));
+    getMissing(selected)
+      .then((m) => !stale && setMissing(m))
+      .catch(() => !stale && setMissing(null));
+    return () => {
+      stale = true;
+    };
+  }, [selected, refreshKey]);
 
   async function runClassifier() {
     setBusy(true);
     setResult(null);
     setError(null);
     try {
-      const { classified } = await classifyPending();
+      const { classified, failed } = await classifyPending();
       // Say what happened. Most of what this changes is not on screen -- the
       // loan list shows counts, not types -- so without this the button looks
       // like it did nothing.
+      const plural = (n: number) => `${n} document${n === 1 ? "" : "s"}`;
+      const parts = [];
+      if (classified.length > 0) parts.push(`Classified ${plural(classified.length)}.`);
+      if (failed.length > 0)
+        parts.push(
+          `${plural(failed.length)} could not be classified and ${
+            failed.length === 1 ? "is" : "are"
+          } still unclassified.`
+        );
       setResult(
-        classified.length === 0
+        parts.length === 0
           ? "Nothing to classify. Everything already has a type."
-          : `Classified ${classified.length} document${
-              classified.length === 1 ? "" : "s"
-            }.`
+          : parts.join(" ")
       );
-      if (selected !== null) {
-        const l = await getLoan(selected);
-        setDocs(l.documents);
-      }
+      setRefreshKey((k) => k + 1);
       setLoans(await listLoans());
     } catch (e) {
       setError(String(e));

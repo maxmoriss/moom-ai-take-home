@@ -52,10 +52,19 @@ def classify(doc_id: int):
 @router.post("/{doc_id}/extract")
 def extract(doc_id: int):
     """Extract fields from one already-classified document."""
-    return extractor.extract_fields(doc_id)
+    try:
+        return extractor.extract_fields(doc_id)
+    except extractor.DocumentNotFound:
+        raise HTTPException(status_code=404, detail="document not found")
+    except extractor.DocumentNotClassified:
+        raise HTTPException(
+            status_code=409, detail="document is not classified yet; classify it first"
+        )
+    except extractor.ExtractionFailed:
+        raise HTTPException(status_code=502, detail="extraction failed")
 
 
 @router.post("/classify-pending")
 def classify_pending(limit: int = 50):
     """Classify everything that has not been classified yet."""
-    return {"classified": classifier.classify_pending(limit)}
+    return classifier.classify_pending(limit)

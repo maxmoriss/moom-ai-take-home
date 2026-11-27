@@ -62,4 +62,4 @@ export type ClassifyResult = { doc_type: string | null; confidence: number | nul
 export const classifyDoc = (id: number) =>
   post<ClassifyResult>(`/documents/${id}/classify`);
 export const classifyPending = () =>
-  post<{ classified: ClassifyResult[] }>("/documents/classify-pending");
+  post<{ classified: ClassifyResult[]; failed: number[] }>("/documents/classify-pending");

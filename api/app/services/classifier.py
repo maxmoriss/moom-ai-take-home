@@ -9,7 +9,6 @@ and needs no credentials. When ANTHROPIC_API_KEY is set, the live path sends
 the document text to the model instead.
 """
 
-import json
 import logging
 
 import anthropic
@@ -20,8 +19,9 @@ from app.config import (
     CONFIDENCE_THRESHOLD,
     USE_LIVE_MODEL,
 )
-from app.prompts import build_classification_prompt
+from app.prompts import DOC_TYPES, build_classification_prompt
 from app.services import offline
+from app.services.model_json import ModelResponseError, parse_model_json
 from app import db
 
 logger = logging.getLogger(__name__)
@@ -69,8 +69,9 @@ def classify_document(doc_id: int) -> dict | None:
 def _classify_with_model(doc: dict) -> dict | None:
     """Ask the model to classify one document.
 
-    Returns None when the call or the parse fails, in which case the document
-    is left unclassified and can be retried later.
+    Returns None when the call fails, the reply has no JSON object, or the
+    object is not a valid classification. The document is then left
+    unclassified and classify_pending reports it as failed.
     """
     prompt = build_classification_prompt(doc["filename"], doc["content"])
 
@@ -86,24 +87,37 @@ def _classify_with_model(doc: dict) -> dict | None:
         return None
 
     try:
-        parsed = json.loads(text)
-    except Exception as e:
+        return validate_classification(parse_model_json(text))
+    except ModelResponseError as e:
         logger.error(
             "Could not parse model response for document %s: %s", doc["id"], e
         )
         return None
 
-    return {
-        "doc_type": parsed.get("doc_type"),
-        "confidence": parsed.get("confidence"),
-    }
+
+def validate_classification(parsed: dict) -> dict:
+    doc_type = parsed.get("doc_type")
+    if doc_type not in DOC_TYPES:
+        raise ModelResponseError(f"unknown doc_type {doc_type!r}")
+
+    confidence = parsed.get("confidence")
+    if isinstance(confidence, bool):
+        raise ModelResponseError(f"invalid confidence {confidence!r}")
+    try:
+        confidence = float(confidence)
+    except (TypeError, ValueError):
+        raise ModelResponseError(f"invalid confidence {confidence!r}")
+    if not 0 <= confidence <= 1:
+        raise ModelResponseError(f"confidence out of range {confidence!r}")
+
+    return {"doc_type": doc_type, "confidence": confidence}
 
 
-def classify_pending(limit: int = 50) -> list[dict]:
+def classify_pending(limit: int = 50) -> dict:
     """Classify every document that has not yet been classified.
 
-    Walks the unclassified documents one at a time and calls classify_document
-    on each. Returns a list of the results.
+    Returns the successful results and the ids of documents that failed and
+    are still unclassified.
     """
     pending = db.query(
         "SELECT id FROM document WHERE doc_type IS NULL ORDER BY id LIMIT %s",
@@ -111,12 +125,15 @@ def classify_pending(limit: int = 50) -> list[dict]:
     )
 
     results = []
+    failed = []
     for row in pending:
         result = classify_document(row["id"])
-        if result is not None:
+        if result is None:
+            failed.append(row["id"])
+        else:
             results.append(result)
 
-    return results
+    return {"classified": results, "failed": failed}
 
 
 def needs_review(confidence) -> bool:
