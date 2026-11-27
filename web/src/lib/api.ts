@@ -15,7 +15,7 @@ export type Doc = {
   loan_file_id: number;
   filename: string;
   doc_type: string | null;
-  confidence: string | null;
+  confidence: number | null;
   uploaded_at: string;
   classified_at: string | null;
 };

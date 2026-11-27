@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.config import CONFIDENCE_THRESHOLD
 from app.services import classifier, offline
 from app.prompts import build_classification_prompt, DOC_TYPES
 
@@ -25,11 +26,6 @@ def test_all_doc_types_appear_in_the_prompt():
     prompt = build_classification_prompt("x.pdf", "content")
     for doc_type in DOC_TYPES:
         assert doc_type in prompt
-
-
-def test_needs_review_is_available():
-    """The review gate should be importable from the classifier module."""
-    assert callable(classifier.needs_review)
 
 
 def _fake_client(reply):
@@ -108,3 +104,38 @@ def test_classify_pending_endpoint_returns_classified_and_failed(monkeypatch):
         "classified": [{"doc_type": "w2", "confidence": 0.9}],
         "failed": [4],
     }
+
+
+def test_threshold_is_a_number():
+    assert isinstance(CONFIDENCE_THRESHOLD, float)
+
+
+@pytest.mark.parametrize(
+    "confidence, expected",
+    [
+        (0.0, True),
+        (CONFIDENCE_THRESHOLD - 0.01, True),
+        (CONFIDENCE_THRESHOLD, True),
+        (CONFIDENCE_THRESHOLD + 0.01, False),
+        (1.0, False),
+        (None, True),
+    ],
+)
+def test_needs_review_at_or_below_the_threshold(confidence, expected):
+    assert classifier.needs_review(confidence) is expected
+
+
+def test_classify_document_stores_a_float_and_reports_needs_review(monkeypatch):
+    writes = []
+    monkeypatch.setattr(classifier, "USE_LIVE_MODEL", False)
+    monkeypatch.setattr(
+        classifier.db,
+        "query",
+        lambda sql, params=(): [{"id": 24, "filename": "file2.pdf", "content": "Dear Applicant"}],
+    )
+    monkeypatch.setattr(classifier.db, "execute", lambda sql, params=(): writes.append(params))
+
+    result = classifier.classify_document(24)
+
+    assert result == {"doc_type": "other", "confidence": 0.3, "needs_review": True}
+    assert writes == [("other", 0.3, 24)]

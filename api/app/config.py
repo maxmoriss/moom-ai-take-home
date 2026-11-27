@@ -25,4 +25,4 @@ CLASSIFIER_MODEL = os.environ.get("CLASSIFIER_MODEL", "claude-sonnet-5")
 
 # The minimum confidence required before a classification is accepted without
 # human review. Anything at or below this value gets queued for a reviewer.
-CONFIDENCE_THRESHOLD = os.environ.get("CONFIDENCE_THRESHOLD", "0.75")
+CONFIDENCE_THRESHOLD = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.75"))

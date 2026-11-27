@@ -37,7 +37,9 @@ def classify_document(doc_id: int) -> dict | None:
         doc_id: the primary key of the document to classify.
 
     Returns:
-        A dict with doc_type and confidence, or None if classification failed.
+        A dict with doc_type, confidence and needs_review, or None if
+        classification failed. The result is stored either way; there is no
+        review queue yet for needs_review to feed.
     """
     rows = db.query(
         "SELECT id, filename, content FROM document WHERE id = %s", (doc_id,)
@@ -61,9 +63,15 @@ def classify_document(doc_id: int) -> dict | None:
         """UPDATE document
               SET doc_type = %s, confidence = %s, classified_at = now()
             WHERE id = %s""",
-        (result["doc_type"], str(result["confidence"]), doc_id),
+        (result["doc_type"], result["confidence"], doc_id),
     )
-    return result
+    flagged = needs_review(result["confidence"])
+    if flagged:
+        logger.info(
+            "Document %s needs review: %s at confidence %s",
+            doc_id, result["doc_type"], result["confidence"],
+        )
+    return {**result, "needs_review": flagged}
 
 
 def _classify_with_model(doc: dict) -> dict | None:
@@ -136,10 +144,11 @@ def classify_pending(limit: int = 50) -> dict:
     return {"classified": results, "failed": failed}
 
 
-def needs_review(confidence) -> bool:
+def needs_review(confidence: float | None) -> bool:
     """Return True if a classification should be queued for human review.
 
     A classification is accepted automatically when the model's confidence is
-    above the configured threshold. Anything at or below it gets reviewed.
+    above the configured threshold. Anything at or below it, or a missing
+    confidence, gets reviewed.
     """
-    return confidence <= CONFIDENCE_THRESHOLD
+    return confidence is None or confidence <= CONFIDENCE_THRESHOLD

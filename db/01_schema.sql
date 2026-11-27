@@ -20,7 +20,7 @@ CREATE TABLE document (
     content         TEXT NOT NULL,          -- extracted text; no binaries in this fixture
     uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     doc_type        TEXT,                   -- set by the classifier, null until classified
-    confidence      TEXT,                   -- TODO(dmr): this should be numeric, see #  -- left as-is for now
+    confidence      TEXT,
     classified_at   TIMESTAMPTZ
 );
 
