@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app import db
+from app.services import checklist
 
 router = APIRouter(prefix="/loans", tags=["loans"])
 
@@ -39,10 +40,11 @@ def get_loan(loan_id: int):
 
 @router.get("/{loan_id}/missing")
 def missing_documents(loan_id: int):
-    """Report which required documents this loan file is still missing.
+    """Evaluate this loan file against its product checklist.
 
-    Compares the document types present on the file against the checklist for
-    the file's product.
+    status is complete, incomplete, or cannot_evaluate. Each required item is
+    satisfied, missing, or unknown (unmet while unclassified documents could
+    still fill it). unresolved lists why the file could not be fully judged.
     """
     rows = db.query("SELECT * FROM loan_file WHERE id = %s", (loan_id,))
     if not rows:
@@ -50,21 +52,25 @@ def missing_documents(loan_id: int):
 
     loan = rows[0]
 
-    required = db.query(
-        "SELECT doc_type FROM checklist_item WHERE product = %s AND required = true",
-        (loan["product"],),
-    )
-    present = db.query(
-        "SELECT DISTINCT doc_type FROM document WHERE loan_file_id = %s",
+    required = []
+    if loan["product"] is not None:
+        required = db.query(
+            """SELECT doc_type FROM checklist_item
+                WHERE product = %s AND required = true ORDER BY id""",
+            (loan["product"],),
+        )
+    documents = db.query(
+        "SELECT id, filename, doc_type FROM document WHERE loan_file_id = %s ORDER BY id",
         (loan_id,),
     )
 
-    present_types = {r["doc_type"] for r in present}
-    missing = [r["doc_type"] for r in required if r["doc_type"] not in present_types]
+    report = checklist.evaluate(
+        loan["product"], [r["doc_type"] for r in required], documents
+    )
 
     return {
         "loan_file_id": loan_id,
         "reference": loan["reference"],
         "product": loan["product"],
-        "missing": missing,
+        **report,
     }

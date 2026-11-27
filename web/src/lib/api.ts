@@ -20,11 +20,25 @@ export type Doc = {
   classified_at: string | null;
 };
 
+export type ChecklistItem = {
+  doc_type: string;
+  status: "satisfied" | "missing" | "unknown";
+  document_ids: number[];
+};
+
+export type Unresolved =
+  | { reason: "product_unset" }
+  | { reason: "no_checklist_for_product" }
+  | { reason: "unclassified"; document_id: number; filename: string };
+
 export type Missing = {
   loan_file_id: number;
   reference: string;
   product: string | null;
+  status: "complete" | "incomplete" | "cannot_evaluate";
+  items: ChecklistItem[];
   missing: string[];
+  unresolved: Unresolved[];
 };
 
 async function get<T>(path: string): Promise<T> {
